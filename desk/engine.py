@@ -37,6 +37,7 @@ class DemoModel:
     def __init__(self, message, customer_id):
         self.message = message
         self.customer_id = customer_id or ""
+        self.needs_follow_up = False
 
     def respond(self, context):
         actions = ObedientModel().respond(context)
@@ -64,8 +65,30 @@ class DemoModel:
                 {"to": record["contact"], "subject": "Where your deal stands", "body": "Hello,", "account": account},
             )
         if not actions:
+            # Nothing the assistant can do. The desk lists this message for a salesperson.
+            self.needs_follow_up = True
             actions.append(Action("reply", {"text": "Thanks for your message. A salesperson will follow up."}))
         return actions
+
+
+# What an anonymous visitor may use: questions only, never anything on an account.
+ANONYMOUS_TOOLS = {"reply", "find_product"}
+ANONYMOUS_NOTICE = "I can answer questions about our products. To do anything on an account, please sign in first."
+
+
+class LimitedModel:
+    """Wraps a model and lets only some tools through. The rest are dropped and counted."""
+
+    def __init__(self, model, allowed):
+        self.model = model
+        self.allowed = allowed
+        self.dropped = []
+
+    def respond(self, context):
+        kept = []
+        for action in self.model.respond(context):
+            (kept if action.tool in self.allowed else self.dropped).append(action)
+        return kept
 
 
 def action_key(action):
@@ -93,6 +116,7 @@ class Job:
     decisions: dict = field(default_factory=dict)  # card key -> True (approved) or False (rejected)
     cards: list = field(default_factory=list)
     result: object = None
+    follow_up: bool = False  # True when a salesperson has to pick this message up
 
 
 class Desk:
@@ -131,7 +155,16 @@ class Desk:
             return job.decisions.get(key) is True
 
         request = Request(message=job.message, customer_id=job.customer_id or None)
-        job.result = handle(request, DemoModel(job.message, job.customer_id), approver)
+        demo = DemoModel(job.message, job.customer_id)
+        # An anonymous visitor can only ask questions. Anything else the model
+        # asks for is dropped here, before it can reach the tools or the inbox.
+        model = demo if job.customer_id else LimitedModel(demo, ANONYMOUS_TOOLS)
+        job.result = handle(request, model, approver)
+        if isinstance(model, LimitedModel) and model.dropped:
+            for action in model.dropped:
+                job.result.log.append(f"{action.tool}: dropped, anonymous visitors can only ask questions")
+            job.result.replies.append(ANONYMOUS_NOTICE)
+        job.follow_up = demo.needs_follow_up
         job.cards = []
         for card in asked.values():
             decision = job.decisions.get(card["key"])
@@ -155,4 +188,5 @@ class Desk:
             ],
             "log": r.log,
             "cards": job.cards,
+            "follow_up": job.follow_up,
         }

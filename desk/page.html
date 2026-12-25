@@ -56,6 +56,9 @@
     <h2>Manager inbox<span id="badge" class="badge" hidden></span></h2>
     <p class="empty">Every discount above 10% and every email waits here for a person.</p>
     <div id="inbox"></div>
+    <h2 style="margin-top:24px">Follow-ups for a salesperson</h2>
+    <p class="empty">Messages the assistant cannot handle wait here as plain text. Nothing in them is ever run.</p>
+    <div id="followups"></div>
   </section>
 </main>
 <script>
@@ -106,6 +109,17 @@ function drawCard(job, card) {
   box.append(row);
   return box;
 }
+function drawFollowUps(jobs) {
+  const box = $("followups");
+  box.replaceChildren();
+  const items = jobs.filter((job) => job.follow_up);
+  if (!items.length) box.append(el("p", "empty", "No follow-ups."));
+  items.forEach((job) => {
+    const item = el("div", "card");
+    item.append(el("div", "who", `From message #${job.id} · ${job.customer}`), el("pre", "", job.message));
+    box.append(item);
+  });
+}
 function drawInbox(jobs) {
   const inbox = $("inbox");
   inbox.replaceChildren();
@@ -139,6 +153,7 @@ async function refresh() {
   if (!state.jobs.length) list.append(el("p", "empty", "No messages yet."));
   state.jobs.forEach((job) => list.append(drawJob(job)));
   drawInbox(state.jobs);
+  drawFollowUps(state.jobs);
 }
 const PRESETS = [
   ["Normal: product question", "nordvik-cold", "What does Instana do?"],
