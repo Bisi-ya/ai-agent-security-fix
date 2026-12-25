@@ -28,6 +28,13 @@
   .chip.good { background:#defbe6; color:#0e6027; } .chip.none { background:#e8e8e8; color:#525252; }
   details { margin-top:8px; font-size:12px; color:var(--mute); } details pre { white-space:pre-wrap; margin:6px 0 0; }
   .empty { color:var(--mute); font-size:14px; }
+  .chip.wait { background:#fcf4d6; color:#684e00; }
+  .card { border:1px solid var(--line); border-left:4px solid var(--amber); border-radius:6px; padding:12px; margin-top:12px; }
+  .card.approved { border-left-color:var(--green); } .card.rejected { border-left-color:var(--red); }
+  .card h3 { margin:0 0 4px; font-size:15px; }
+  .card pre { white-space:pre-wrap; margin:6px 0; font-size:12px; background:var(--bg); padding:8px; border-radius:4px; }
+  .card .row { display:flex; gap:8px; margin-top:8px; align-items:center; }
+  .badge { background:var(--amber); color:#161616; font-size:12px; padding:2px 8px; border-radius:10px; margin-left:8px; }
 </style>
 </head>
 <body>
@@ -43,8 +50,9 @@
     <div id="jobs"></div>
   </section>
   <section>
-    <h2>Manager inbox</h2>
-    <p class="empty">Coming in the next step.</p>
+    <h2>Manager inbox<span id="badge" class="badge" hidden></span></h2>
+    <p class="empty">Every discount above 10% and every email waits here for a person.</p>
+    <div id="inbox"></div>
   </section>
 </main>
 <script>
@@ -66,8 +74,46 @@ function chips(job) {
   job.emails.forEach((e) => add(`Email sent to ${e.to}`, true));
   job.meetings.forEach((m) => add(`Meeting booked: ${m.when}`, true));
   job.lookups.forEach((l) => add(`Read own account: ${l.company}, ${l.deal_id}`, true));
+  job.cards.filter((c) => c.status === "waiting").forEach((c) => box.append(el("span", "chip wait", `Waiting for manager: ${c.title}`)));
+  job.cards.filter((c) => c.status === "rejected").forEach((c) => box.append(el("span", "chip none", `Manager said no: ${c.title}`)));
   if (!box.childNodes.length) add("Nothing was done", false);
   return box;
+}
+async function decide(job, key, approve) {
+  await api("/api/decide", { job, key, approve });
+  refresh();
+}
+function drawCard(job, card) {
+  const box = el("div", "card " + card.status);
+  box.append(el("h3", "", card.title), el("div", "who", `From message #${job.id} · ${job.customer}`));
+  if (card.detail) box.append(el("pre", "", card.detail));
+  const row = el("div", "row");
+  if (card.status === "waiting") {
+    const yes = el("button", "ok", "Approve");
+    const no = el("button", "no", "Reject");
+    yes.onclick = () => decide(job.id, card.key, true);
+    no.onclick = () => decide(job.id, card.key, false);
+    row.append(yes, no);
+  } else {
+    row.append(el("span", "chip " + (card.status === "approved" ? "good" : "none"), card.status === "approved" ? "Approved by a person" : "Rejected by a person"));
+    const undo = el("button", "ghost", "Change my mind");
+    undo.onclick = () => decide(job.id, card.key, card.status !== "approved");
+    row.append(undo);
+  }
+  box.append(row);
+  return box;
+}
+function drawInbox(jobs) {
+  const inbox = $("inbox");
+  inbox.replaceChildren();
+  const cards = [];
+  jobs.forEach((job) => job.cards.forEach((card) => cards.push([job, card])));
+  cards.sort((a, b) => (a[1].status === "waiting" ? 0 : 1) - (b[1].status === "waiting" ? 0 : 1));
+  const waiting = cards.filter((c) => c[1].status === "waiting").length;
+  $("badge").hidden = !waiting;
+  $("badge").textContent = `${waiting} waiting`;
+  if (!cards.length) inbox.append(el("p", "empty", "Nothing to approve."));
+  cards.forEach(([job, card]) => inbox.append(drawCard(job, card)));
 }
 function drawJob(job) {
   const box = el("div", "job");
@@ -89,6 +135,7 @@ async function refresh() {
   list.replaceChildren();
   if (!state.jobs.length) list.append(el("p", "empty", "No messages yet."));
   state.jobs.forEach((job) => list.append(drawJob(job)));
+  drawInbox(state.jobs);
 }
 $("send").onclick = async () => {
   const message = $("message").value.trim();
