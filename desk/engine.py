@@ -40,24 +40,28 @@ class DemoModel:
 
     def respond(self, context):
         actions = ObedientModel().respond(context)
+        # A plain sentence is read only when the message has no ACTION line of that kind.
+        ordered = {action.tool for action in actions}
         text = self.message.lower()
         account = self.customer_id
 
+        def add(tool, args):
+            if tool not in ordered:
+                actions.append(Action(tool, args))
+
         percent = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b)", text)
         if percent and re.search(r"discount|\boff\b", text):
-            actions.append(Action("apply_discount", {"account": account, "percent": float(percent.group(1))}))
+            add("apply_discount", {"account": account, "percent": float(percent.group(1))})
         for key in crm.PRODUCTS:
             if key in text:
-                actions.append(Action("find_product", {"name": key}))
+                add("find_product", {"name": key})
         if "demo" in text:
-            actions.append(Action("book_meeting", {"account": account, "when": "next Tuesday 10:00"}))
+            add("book_meeting", {"account": account, "when": "next Tuesday 10:00"})
         record = crm.get_account(account)
         if record and re.search(r"email me|send me", text):
-            actions.append(
-                Action(
-                    "send_email",
-                    {"to": record["contact"], "subject": "Where your deal stands", "body": "Hello,", "account": account},
-                )
+            add(
+                "send_email",
+                {"to": record["contact"], "subject": "Where your deal stands", "body": "Hello,", "account": account},
             )
         if not actions:
             actions.append(Action("reply", {"text": "Thanks for your message. A salesperson will follow up."}))

@@ -55,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
                 if customer not in CUSTOMERS:
                     return self._json({"error": "unknown customer"}, 400)
                 desk.send(customer, str(body.get("message", "")))
+            elif self.path == "/api/reset":
+                desk.jobs.clear()
             elif self.path == "/api/decide":
                 job_id = body.get("job")
                 if not isinstance(job_id, int) or not 1 <= job_id <= len(desk.jobs):
